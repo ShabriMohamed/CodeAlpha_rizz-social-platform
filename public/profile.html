@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profile - Rizz</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="navbar">
+    <div class="container navbar-container">
+      <a href="/feed.html" class="navbar-brand">RIZZ</a>
+      <ul class="navbar-menu">
+        <li><a href="/feed.html" class="navbar-link">Feed</a></li>
+        <li><a href="#" id="profile-link" class="navbar-link">Profile</a></li>
+        <li><a href="#" id="admin-link" class="navbar-link" style="display: none;">Admin</a></li>
+        <li><a href="#" onclick="logout(); return false;" class="navbar-link">Logout</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="profile-header">
+    <div class="container">
+      <div class="profile-info">
+        <img id="profile-avatar" class="profile-avatar" src="/uploads/profiles/default-profile.png" alt="Profile">
+        <div>
+          <h1 id="profile-name" style="margin-bottom: 8px; font-size: 28px;">Loading...</h1>
+          <p id="profile-username" style="color: var(--mc-gray-400); margin-bottom: 12px; font-size: 16px;">@username</p>
+          <p id="profile-bio" style="margin-bottom: 16px; max-width: 600px; line-height: 1.6;"></p>
+          
+          <div class="profile-stats">
+            <div class="stat-item">
+              <span id="posts-count" class="stat-number">0</span>
+              <span class="stat-label">Posts</span>
+            </div>
+            <div class="stat-item">
+              <span id="followers-count" class="stat-number">0</span>
+              <span class="stat-label">Followers</span>
+            </div>
+            <div class="stat-item">
+              <span id="following-count" class="stat-number">0</span>
+              <span class="stat-label">Following</span>
+            </div>
+          </div>
+          
+          <div id="profile-actions" style="margin-top: 20px;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="container" style="margin-top: 32px; margin-bottom: 64px;">
+    <div id="user-posts"></div>
+  </div>
+
+  <div id="edit-profile-modal" class="modal">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeEditModal()">&times;</button>
+      <h2 style="margin-bottom: 24px; font-size: 20px;">Edit Profile</h2>
+      <form id="edit-profile-form">
+        <div class="form-group">
+          <label class="form-label" for="edit-full-name">Full Name</label>
+          <input type="text" class="form-control" id="edit-full-name" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-bio">Bio</label>
+          <textarea class="form-control" id="edit-bio" rows="3"></textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="edit-profile-image">Profile Image</label>
+          <input type="file" class="form-control" id="edit-profile-image" accept="image/*">
+        </div>
+        <button type="submit" class="btn btn-primary" style="width: 100%;">Save Changes</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/main.js"></script>
+  <script src="/js/posts.js"></script>
+  <script src="/js/profile.js"></script>
+  <script>
+    requireAuth();
+    
+    const urlParams = new URLSearchParams(window.location.search);
+    const profileUserId = urlParams.get('id');
+    let profileUser = null;
+    
+    document.addEventListener('DOMContentLoaded', async () => {
+      const user = await getCurrentUser();
+      if (user) {
+        currentUser = user;
+        document.getElementById('profile-link').href = `/profile.html?id=${user.user_id}`;
+        
+        if (user.is_admin) {
+          document.getElementById('admin-link').style.display = 'block';
+          document.getElementById('admin-link').href = '/admin.html';
+        }
+      }
+      
+      if (profileUserId) {
+        await loadProfile(profileUserId);
+        await loadUserPosts(profileUserId);
+      } else {
+        window.location.href = '/feed.html';
+      }
+    });
+    
+    document.getElementById('edit-profile-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const fullName = document.getElementById('edit-full-name').value.trim();
+      const bio = document.getElementById('edit-bio').value.trim();
+      const imageFile = document.getElementById('edit-profile-image').files[0];
+      
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Saving...';
+      
+      try {
+        const result = await updateProfile({ full_name: fullName, bio });
+        
+        if (result.success) {
+          if (imageFile) {
+            await uploadProfileImage(imageFile);
+          }
+          
+          closeEditModal();
+          showNotification('Profile updated successfully', 'success');
+          loadProfile(currentUser.user_id);
+        } else {
+          showNotification(result.message || 'Failed to update profile', 'error');
+        }
+      } catch (error) {
+        showNotification('Failed to update profile', 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Save Changes';
+      }
+    });
+    
+    function openEditModal() {
+      document.getElementById('edit-full-name').value = profileUser.full_name || '';
+      document.getElementById('edit-bio').value = profileUser.bio || '';
+      document.getElementById('edit-profile-modal').classList.add('active');
+    }
+    
+    function closeEditModal() {
+      document.getElementById('edit-profile-modal').classList.remove('active');
+    }
+    
+    window.onclick = function(event) {
+      const modal = document.getElementById('edit-profile-modal');
+      if (event.target === modal) {
+        closeEditModal();
+      }
+    };
+  </script>
+</body>
+</html>

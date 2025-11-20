@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rizz - Social Media Platform</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div class="navbar">
+        <div class="container navbar-container">
+            <a href="/" class="navbar-brand">RIZZ</a>
+            <ul class="navbar-menu">
+                <li><a href="/login.html" class="navbar-link">Login</a></li>
+                <li><a href="/register.html" class="btn btn-primary">Get Started</a></li>
+            </ul>
+        </div>
+    </div>
+
+    <div class="container" style="margin-top: 4rem; text-align: center;">
+        <h1 style="font-size: 3rem; margin-bottom: 1rem;">Welcome to RIZZ</h1>
+        <p style="font-size: 1.25rem; color: var(--color-gray-500); margin-bottom: 2rem;">
+            Connect, share, and engage with the world
+        </p>
+        <div style="display: flex; gap: 1rem; justify-content: center;">
+            <a href="/register.html" class="btn btn-primary" style="font-size: 1.125rem;">Join Now</a>
+            <a href="/login.html" class="btn btn-outline" style="font-size: 1.125rem;">Sign In</a>
+        </div>
+    </div>
+
+    <script>
+        if (localStorage.getItem('authToken')) {
+            window.location.href = '/feed.html';
+        }
+    </script>
+</body>
+</html>

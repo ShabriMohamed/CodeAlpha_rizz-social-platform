@@ -1,0 +1,18 @@
+{
+  "watch": ["server"],
+  "ignore": [
+    "server/uploads",
+    "server/uploads/**/*",
+    "node_modules",
+    "node_modules/**/*",
+    "public/**/*",
+    "*.log",
+    ".git"
+  ],
+  "ext": "js,json",
+  "delay": "2500",
+  "verbose": true,
+  "env": {
+    "NODE_ENV": "development"
+  }
+}

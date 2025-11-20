@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Feed - Rizz</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div class="navbar">
+    <div class="container navbar-container">
+      <a href="/feed.html" class="navbar-brand">RIZZ</a>
+      <ul class="navbar-menu">
+        <li><a href="/feed.html" class="navbar-link">Feed</a></li>
+        <li><a href="#" id="profile-link" class="navbar-link">Profile</a></li>
+        <li><a href="#" id="admin-link" class="navbar-link" style="display: none;">Admin</a></li>
+        <li style="position: relative;">
+          <a href="#" id="notifications-link" class="navbar-link" onclick="toggleNotifs(); return false;">
+            Notifications
+            <span id="notification-badge" class="notification-badge" style="display: none;">0</span>
+          </a>
+          <div id="notif-dropdown" class="notif-dropdown"></div>
+        </li>
+        <li><a href="#" onclick="logout(); return false;" class="navbar-link">Logout</a></li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="container" style="margin-top: 32px;">
+    <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 24px;">
+      <div>
+        <div class="card">
+          <h2 style="margin-bottom: 20px; font-size: 20px;">Create Post</h2>
+          <form id="create-post-form">
+            <div class="form-group">
+              <textarea class="form-control" id="post-content" rows="3" placeholder="What's on your mind?" required></textarea>
+            </div>
+            
+            <div class="media-upload-area" id="media-upload-area" onclick="document.getElementById('media-files').click();">
+              <input type="file" id="media-files" multiple accept="image/*,video/*" style="display:none" onchange="showMediaPreview(event)">
+              <div id="media-preview" class="media-preview"></div>
+              <div class="upload-hint">Click or drag & drop to upload images/videos</div>
+            </div>
+            
+            <button type="submit" class="btn btn-primary" style="margin-top: 16px; width: 100%;">Post</button>
+          </form>
+        </div>
+
+        <div id="feed-container"></div>
+        <div id="feed-loader" class="skeleton-loader" style="display: none;"></div>
+      </div>
+
+      <div>
+        <div class="card">
+          <h3 style="margin-bottom: 16px; font-size: 18px;">Search Users</h3>
+          <input type="text" class="form-control" id="search-input" placeholder="Search users..." style="margin-bottom: 16px;">
+          <div id="search-results"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="comment-modal" class="modal">
+    <div class="modal-content">
+      <button class="modal-close" onclick="closeCommentModal()">&times;</button>
+      <h2 style="margin-bottom: 24px; font-size: 20px;">Comments</h2>
+      <div id="comments-container"></div>
+      <form id="add-comment-form" style="margin-top: 24px;">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <textarea class="form-control" id="comment-content" rows="2" placeholder="Write a comment..." required></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">Post Comment</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://cdn.socket.io/4.6.0/socket.io.min.js"></script>
+  <script src="/js/auth.js"></script>
+  <script src="/js/main.js"></script>
+  <script src="/js/posts.js"></script>
+  <script>
+    requireAuth();
+    
+    let currentPostId = null;
+    let currentPage = 1;
+    let isLoading = false;
+    let searchTimeout = null;
+    
+    document.addEventListener('DOMContentLoaded', async () => {
+      const user = await getCurrentUser();
+      if (user) {
+        currentUser = user;
+        document.getElementById('profile-link').href = `/profile.html?id=${user.user_id}`;
+        
+        if (user.is_admin) {
+          document.getElementById('admin-link').style.display = 'block';
+          document.getElementById('admin-link').href = '/admin.html';
+        }
+      }
+      
+      loadFeed();
+      setupInfiniteScroll();
+      setupDragAndDrop();
+    });
+    
+    document.getElementById('create-post-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const content = document.getElementById('post-content').value.trim();
+      if (!content) {
+        showNotification('Please write something', 'error');
+        return;
+      }
+      
+      const mediaFiles = document.getElementById('media-files').files;
+      
+      const formData = new FormData();
+      formData.append('content', content);
+      for (let i = 0; i < mediaFiles.length; i++) {
+        formData.append('media', mediaFiles[i]);
+      }
+      
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Posting...';
+      
+      try {
+        const response = await fetch(`${API_BASE_URL}/posts`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${authToken}`
+          },
+          body: formData
+        });
+        
+        const data = await response.json();
+        
+        if (data.success) {
+          document.getElementById('create-post-form').reset();
+          document.getElementById('media-preview').innerHTML = '';
+          showNotification('Post created successfully', 'success');
+          loadFeed();
+        } else {
+          showNotification(data.message || 'Failed to create post', 'error');
+        }
+      } catch (error) {
+        console.error('Create post error:', error);
+        showNotification('Failed to create post', 'error');
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Post';
+      }
+    });
+    
+    document.getElementById('add-comment-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const content = document.getElementById('comment-content').value.trim();
+      if (!content) {
+        showNotification('Please write a comment', 'error');
+        return;
+      }
+      
+      const result = await addComment(currentPostId, content);
+      
+      if (result.success) {
+        document.getElementById('comment-content').value = '';
+        loadComments(currentPostId);
+        showNotification('Comment added', 'success');
+      } else {
+        showNotification(result.message || 'Failed to add comment', 'error');
+      }
+    });
+    
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      clearTimeout(searchTimeout);
+      const query = e.target.value.trim();
+      
+      if (query.length > 0) {
+        searchTimeout = setTimeout(() => searchUsers(query), 300);
+      } else {
+        document.getElementById('search-results').innerHTML = '';
+      }
+    });
+    
+    function setupInfiniteScroll() {
+      window.addEventListener('scroll', () => {
+        if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 500 && !isLoading) {
+          isLoading = true;
+          currentPage++;
+          document.getElementById('feed-loader').style.display = 'block';
+          loadMorePosts();
+        }
+      });
+    }
+    
+    async function loadMorePosts() {
+      try {
+        const response = await fetch(`${API_BASE_URL}/posts/feed?page=${currentPage}&limit=10`, {
+          headers: getAuthHeaders()
+        });
+        
+        const data = await response.json();
+        
+        if (data.success && data.data.length > 0) {
+          const container = document.getElementById('feed-container');
+          data.data.forEach(post => {
+            container.insertAdjacentHTML('beforeend', createPostHTML(post));
+          });
+        } else {
+          currentPage--;
+        }
+      } catch (error) {
+        console.error('Load more posts error:', error);
+        currentPage--;
+      } finally {
+        isLoading = false;
+        document.getElementById('feed-loader').style.display = 'none';
+      }
+    }
+    
+    function setupDragAndDrop() {
+      const uploadArea = document.getElementById('media-upload-area');
+      
+      ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+        uploadArea.addEventListener(eventName, preventDefaults, false);
+      });
+      
+      function preventDefaults(e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      
+      ['dragenter', 'dragover'].forEach(eventName => {
+        uploadArea.addEventListener(eventName, () => {
+          uploadArea.classList.add('dragging');
+        });
+      });
+      
+      ['dragleave', 'drop'].forEach(eventName => {
+        uploadArea.addEventListener(eventName, () => {
+          uploadArea.classList.remove('dragging');
+        });
+      });
+      
+      uploadArea.addEventListener('drop', (e) => {
+        const dt = e.dataTransfer;
+        const files = dt.files;
+        document.getElementById('media-files').files = files;
+        showMediaPreview({target: {files: files}});
+      });
+    }
+    
+    function toggleNotifs() {
+      const dropdown = document.getElementById('notif-dropdown');
+      dropdown.classList.toggle('show');
+      if (dropdown.classList.contains('show')) {
+        loadNotifications();
+      }
+    }
+    
+    async function loadNotifications() {
+      const dropdown = document.getElementById('notif-dropdown');
+      try {
+        const response = await fetch(`${API_BASE_URL}/notifications?limit=10`, {
+          headers: getAuthHeaders()
+        });
+        
+        const data = await response.json();
+        
+        if (data.success && data.data.length > 0) {
+          dropdown.innerHTML = data.data.map(notif => `
+            <div class="notif-item" onclick="markNotificationRead(${notif.notification_id})">
+              ${escapeHtml(notif.message)}
+              <div style="font-size: 12px; color: var(--mc-gray-500); margin-top: 6px;">
+                ${formatTimestamp(notif.created_at)}
+              </div>
+            </div>
+          `).join('');
+        } else {
+          dropdown.innerHTML = '<div class="notif-item">No notifications yet</div>';
+        }
+      } catch (error) {
+        console.error('Load notifications error:', error);
+        dropdown.innerHTML = '<div class="notif-item">Failed to load notifications</div>';
+      }
+    }
+    
+    async function markNotificationRead(notificationId) {
+      try {
+        await fetch(`${API_BASE_URL}/notifications/${notificationId}/read`, {
+          method: 'PUT',
+          headers: getAuthHeaders()
+        });
+        updateNotificationBadge();
+      } catch (error) {
+        console.error('Mark notification read error:', error);
+      }
+    }
+    
+    function openCommentModal(postId) {
+      currentPostId = postId;
+      document.getElementById('comment-modal').classList.add('active');
+      loadComments(postId);
+    }
+    
+    function closeCommentModal() {
+      document.getElementById('comment-modal').classList.remove('active');
+      currentPostId = null;
+    }
+    
+    function showMediaPreview(event) {
+      const container = document.getElementById('media-preview');
+      const files = event.target.files;
+      
+      if (files.length === 0) return;
+      
+      container.innerHTML = '';
+      
+      Array.from(files).forEach(file => {
+        let el;
+        if (file.type.startsWith('image')) {
+          el = document.createElement('img');
+          el.src = URL.createObjectURL(file);
+          el.className = 'preview-thumb';
+          el.onclick = () => openLightbox(el.src);
+        } else if (file.type.startsWith('video')) {
+          el = document.createElement('video');
+          el.src = URL.createObjectURL(file);
+          el.controls = true;
+          el.className = 'preview-thumb';
+        }
+        if (el) container.appendChild(el);
+      });
+    }
+    
+    window.onclick = function(event) {
+      const modal = document.getElementById('comment-modal');
+      if (event.target === modal) {
+        closeCommentModal();
+      }
+      
+      const notifDropdown = document.getElementById('notif-dropdown');
+      if (!event.target.closest('#notifications-link') && !event.target.closest('#notif-dropdown')) {
+        notifDropdown.classList.remove('show');
+      }
+    };
+  </script>
+</body>
+</html>
